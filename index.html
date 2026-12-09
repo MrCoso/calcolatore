@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preventivo render 3D</title>
+<style>
+:root{color-scheme:dark;--bg:#000;--fg:#ccc;--hi:#fff;--dim:#777;--in:#f9f1a5}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:15px/1.7 "Cascadia Mono",Consolas,"Courier New",monospace}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,25rem),1fr));gap:0 48px;max-width:62rem}
+h1,h2{font-size:1em;font-weight:400;color:var(--hi);margin:0}
+h2{margin:18px 0 4px}
+label{display:flex;gap:8px}
+label span{flex:1;overflow:hidden;white-space:nowrap}
+label span::after{content:" ........................................";color:var(--dim)}
+input,select,button{font:inherit;background:var(--bg);color:var(--in);border:0;border-radius:0}
+input,select{width:9ch;border-bottom:1px solid var(--dim)}
+button{padding:0;cursor:pointer}
+.bt{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:12px}
+:focus-visible{outline:1px solid var(--hi)}
+pre{font:inherit;margin:8px 0;white-space:pre-wrap;color:var(--hi)}
+</style>
+</head>
+<body>
+<h1>C:\Preventivo&gt; render3d.exe</h1>
+<main>
+<div>
+<h2>&gt; frame e tempi</h2>
+<label><span>Minuti di animazione</span><input id="min" value="1"></label>
+<label><span>Secondi aggiuntivi</span><input id="sec" value="0"></label>
+<label><span>Frame rate (fps)</span><input id="fps" value="25"></label>
+<label><span>Immagini fisse (n.)</span><input id="still" value="0"></label>
+<label><span>Render a frame: minuti</span><input id="mpf" value="5"></label>
+<label><span>Render a frame: secondi</span><input id="spf" value="0"></label>
+<label><span>Margine re-render (%)</span><input id="rer" value="15"></label>
+<pre id="outFrame"></pre>
+
+<h2>&gt; lavoro pratico</h2>
+<label><span>Ore di lavoro effettivo</span><input id="lav" value="10"></label>
+<label><span>Calcola a</span><select id="modo"><option value="ora">ora</option><option value="giorno">giornata</option></select></label>
+<label><span>Tariffa oraria (€)</span><input id="tOra" value="25"></label>
+<label><span>Tariffa a giornata (€)</span><input id="tGiorno" value="200"></label>
+<label><span>Ore in una giornata</span><input id="hg" value="8"></label>
+<label><span>Revisioni (% ore in più)</span><input id="rev" value="10"></label>
+</div>
+<div>
+<h2>&gt; macchina</h2>
+<label><span>Ore render (vuoto = auto)</span><input id="ore" value="" placeholder="auto"></label>
+<label><span>Consumo PC in render (W)</span><input id="watt" value="500"></label>
+<label><span>Elettricità (€/kWh)</span><input id="kwh" value="0,39"></label>
+
+<h2>&gt; extra</h2>
+<label><span>Asset, plugin, farm (€)</span><input id="extra" value="0"></label>
+<label><span>IVA (%)</span><input id="iva" value="0"></label>
+
+<h2>&gt; preventivo</h2>
+<pre id="outTot" aria-live="polite"></pre>
+<div class="bt">
+<button id="scarica" type="button">[ scarica riepilogo ]</button>
+<button id="reset" type="button">[ ripristina valori ]</button>
+</div>
+</div>
+</main>
+<script>
+const KEY='preventivo-render',W=36;
+const campi=[...document.querySelectorAll('input,select')];
+const iniziali=campi.map(c=>c.value);
+const $=id=>document.getElementById(id);
+const n=id=>Math.max(0,parseFloat($(id).value.replace(',','.'))||0);
+const eur=v=>v.toLocaleString('it-IT',{style:'currency',currency:'EUR'}).replace(/\u00a0/g,' ');
+const num=v=>v.toLocaleString('it-IT',{maximumFractionDigits:1});
+const riga=(a,b)=>a+' '+'.'.repeat(Math.max(2,W-a.length-b.length-2))+' '+b;
+function durata(h){
+  const m=Math.round(h*60),g=Math.floor(m/1440);
+  return (g?g+'g ':'')+Math.floor(m%1440/60)+'h '+m%60+'m';
+}
+let ult;
+
+function calcola(){
+  const frame=Math.ceil((n('min')*60+n('sec'))*n('fps')-1e-6)+Math.round(n('still'));
+  const puro=frame*(n('mpf')*60+n('spf'))/3600, conMargine=puro*(1+n('rer')/100);
+  $('outFrame').textContent=[
+    riga('Frame totali',frame.toLocaleString('it-IT')),
+    riga('Render puro',durata(puro)),
+    riga('Con margine',durata(conMargine))
+  ].join('\n');
+
+  const ore=$('ore').value.trim()?n('ore'):conMargine;
+  const kwh=ore*n('watt')/1000, luce=kwh*n('kwh');
+  const oreLav=n('lav')*(1+n('rev')/100);
+  const lavoro=$('modo').value==='giorno'?oreLav/(n('hg')||8)*n('tGiorno'):oreLav*n('tOra');
+  const netto=lavoro+luce+n('extra'), iva=netto*n('iva')/100;
+  ult={oreLav,lavoro,ore,luce,extra:n('extra'),iva,totale:netto+iva};
+
+  $('outTot').textContent=[
+    riga('Lavoro '+durata(oreLav),eur(lavoro)),
+    riga('Render '+durata(ore)+' ('+num(kwh)+' kWh)',eur(luce)),
+    riga('Extra',eur(ult.extra)),
+    riga('Imponibile',eur(netto)),
+    riga('IVA',eur(iva)),
+    '='.repeat(W),
+    riga('TOTALE',eur(ult.totale))
+  ].join('\n');
+
+  try{localStorage.setItem(KEY,JSON.stringify(Object.fromEntries(campi.map(c=>[c.id,c.value]))))}catch(e){}
+}
+
+function riepilogo(){
+  const r=ult;
+  return [
+    'PREVENTIVO RENDER 3D',
+    'Data: '+new Date().toLocaleDateString('it-IT'),
+    '',
+    riga('Lavoro pratico '+durata(r.oreLav),eur(r.lavoro)),
+    riga('Render '+durata(r.ore),eur(r.luce)),
+    ...(r.extra?[riga('Extra',eur(r.extra))]:[]),
+    ...(r.iva?[riga('IVA '+num(n('iva'))+'%',eur(r.iva))]:[]),
+    '='.repeat(W),
+    riga('TOTALE',eur(r.totale))
+  ].join('\n');
+}
+
+try{
+  const salvati=JSON.parse(localStorage.getItem(KEY))||{};
+  campi.forEach(c=>{if(c.id in salvati)c.value=salvati[c.id]});
+}catch(e){}
+campi.forEach(c=>c.addEventListener('input',calcola));
+$('reset').addEventListener('click',()=>{campi.forEach((c,i)=>c.value=iniziali[i]);calcola()});
+$('scarica').addEventListener('click',()=>{
+  const blob=new Blob(['\ufeff'+riepilogo().replace(/\n/g,'\r\n')],{type:'text/plain;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='preventivo-'+new Date().toISOString().slice(0,10)+'.txt';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+});
+calcola();
+</script>
+</body>
+</html>
