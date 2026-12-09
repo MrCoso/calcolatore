@@ -19,6 +19,7 @@ input,select{width:9ch;border-bottom:1px solid var(--dim)}
 button{padding:0;cursor:pointer}
 .bt{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:12px}
 .d{color:var(--dim);margin:6px 0 0}
+[hidden]{display:none}
 #mc{counter-reset:pc}
 .mc{margin:8px 0}
 .mc span{display:inline-block;width:5ch}
@@ -42,12 +43,12 @@ pre{font:inherit;margin:8px 0;white-space:pre-wrap;color:var(--hi)}
 <pre id="outFrame"></pre>
 
 <h2>&gt; lavoro pratico</h2>
-<label><span>Ore di lavoro effettivo</span><input id="lav" value="10"></label>
 <label><span>Calcola a</span><select id="modo"><option value="ora">ora</option><option value="giorno">giornata</option></select></label>
-<label><span>Tariffa oraria (€)</span><input id="tOra" value="25"></label>
-<label><span>Tariffa a giornata (€)</span><input id="tGiorno" value="200"></label>
-<label><span>Ore in una giornata</span><input id="hg" value="8"></label>
-<label><span>Revisioni (% ore in più)</span><input id="rev" value="10"></label>
+<label class="o"><span>Ore di lavoro effettivo</span><input id="lav" value="10"></label>
+<label class="o"><span>Tariffa oraria (€)</span><input id="tOra" value="25"></label>
+<label class="g"><span>Giorni di lavoro</span><input id="giorni" value="1"></label>
+<label class="g"><span>Tariffa a giornata (€)</span><input id="tGiorno" value="200"></label>
+<label><span>Revisioni (% in più)</span><input id="rev" value="10"></label>
 </div>
 <div>
 <h2>&gt; macchine</h2>
@@ -124,13 +125,17 @@ function calcola(){
   const ore=oreTot;
   const kwh=rows.reduce((a,r,i)=>a+r.w*oreM[i],0)/1000, luce=kwh*n('kwh');
   const farm=fFarm?fFarm*n('fCosto')*(1+n('rer')/100)+n('fExtra'):0;
-  const oreLav=n('lav')*(1+n('rev')/100);
-  const lavoro=$('modo').value==='giorno'?oreLav/(n('hg')||8)*n('tGiorno'):oreLav*n('tOra');
+  const gg=$('modo').value==='giorno';
+  document.querySelectorAll('.o').forEach(e=>e.hidden=gg);
+  document.querySelectorAll('.g').forEach(e=>e.hidden=!gg);
+  const qta=(gg?n('giorni'):n('lav'))*(1+n('rev')/100);
+  const lavoro=qta*(gg?n('tGiorno'):n('tOra'));
+  const txtLav=gg?qta.toLocaleString('it-IT',{maximumFractionDigits:2})+(qta===1?' giorno':' giorni'):durata(qta);
   const netto=lavoro+luce+farm+n('extra'), iva=netto*n('iva')/100;
-  ult={oreLav,lavoro,ore,luce,farm,extra:n('extra'),iva,totale:netto+iva};
+  ult={txtLav,lavoro,ore,luce,farm,extra:n('extra'),iva,totale:netto+iva};
 
   $('outTot').textContent=[
-    riga('Lavoro '+durata(oreLav),eur(lavoro)),
+    riga('Lavoro '+txtLav,eur(lavoro)),
     riga('Render '+durata(ore)+' ('+num(kwh)+' kWh)',eur(luce)),
     ...(farm?[riga('Render farm',eur(farm))]:[]),
     riga('Extra',eur(ult.extra)),
@@ -149,7 +154,7 @@ function riepilogo(){
     'PREVENTIVO RENDER 3D',
     'Data: '+new Date().toLocaleDateString('it-IT'),
     '',
-    riga('Lavoro pratico '+durata(r.oreLav),eur(r.lavoro)),
+    riga('Lavoro pratico '+r.txtLav,eur(r.lavoro)),
     ...(r.ore?[riga('Render '+durata(r.ore),eur(r.luce))]:[]),
     ...(r.farm?[riga('Render farm',eur(r.farm))]:[]),
     ...(r.extra?[riga('Extra',eur(r.extra))]:[]),
