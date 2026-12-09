@@ -18,6 +18,13 @@ input,select,button{font:inherit;background:var(--bg);color:var(--in);border:0;b
 input,select{width:9ch;border-bottom:1px solid var(--dim)}
 button{padding:0;cursor:pointer}
 .bt{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:12px}
+.d{color:var(--dim);margin:6px 0 0}
+#mc{counter-reset:pc}
+.mc{margin:8px 0}
+.mc span{display:inline-block;width:5ch}
+.mc span::before{counter-increment:pc;content:"PC " counter(pc)}
+.mc input{width:5ch}
+.q{padding-left:5ch;color:var(--dim)}
 :focus-visible{outline:1px solid var(--hi)}
 pre{font:inherit;margin:8px 0;white-space:pre-wrap;color:var(--hi)}
 </style>
@@ -31,8 +38,6 @@ pre{font:inherit;margin:8px 0;white-space:pre-wrap;color:var(--hi)}
 <label><span>Secondi aggiuntivi</span><input id="sec" value="0"></label>
 <label><span>Frame rate (fps)</span><input id="fps" value="25"></label>
 <label><span>Immagini fisse (n.)</span><input id="still" value="0"></label>
-<label><span>Render a frame: minuti</span><input id="mpf" value="5"></label>
-<label><span>Render a frame: secondi</span><input id="spf" value="0"></label>
 <label><span>Margine re-render (%)</span><input id="rer" value="15"></label>
 <pre id="outFrame"></pre>
 
@@ -45,13 +50,19 @@ pre{font:inherit;margin:8px 0;white-space:pre-wrap;color:var(--hi)}
 <label><span>Revisioni (% ore in più)</span><input id="rev" value="10"></label>
 </div>
 <div>
-<h2>&gt; macchina</h2>
-<label><span>Ore render (vuoto = auto)</span><input id="ore" value="" placeholder="auto"></label>
-<label><span>Consumo PC in render (W)</span><input id="watt" value="500"></label>
+<h2>&gt; macchine</h2>
 <label><span>Elettricità (€/kWh)</span><input id="kwh" value="0,39"></label>
+<p class="d">consumo / render a frame / animazione assegnata</p>
+<div id="mc"></div>
+<div class="bt"><button id="add" type="button">[ + macchina ]</button></div>
+
+<h2>&gt; render farm</h2>
+<label><span>Frame alla farm (%)</span><input id="fPct" value="0"></label>
+<label><span>Costo a frame (€)</span><input id="fCosto" value="0"></label>
+<label><span>Extra farm (€)</span><input id="fExtra" value="0"></label>
 
 <h2>&gt; extra</h2>
-<label><span>Asset, plugin, farm (€)</span><input id="extra" value="0"></label>
+<label><span>Asset, plugin (€)</span><input id="extra" value="0"></label>
 <label><span>IVA (%)</span><input id="iva" value="0"></label>
 
 <h2>&gt; preventivo</h2>
@@ -67,7 +78,8 @@ const KEY='preventivo-render',W=36;
 const campi=[...document.querySelectorAll('input,select')];
 const iniziali=campi.map(c=>c.value);
 const $=id=>document.getElementById(id);
-const n=id=>Math.max(0,parseFloat($(id).value.replace(',','.'))||0);
+const pv=v=>Math.max(0,parseFloat(String(v).replace(',','.'))||0);
+const n=id=>pv($(id).value);
 const eur=v=>v.toLocaleString('it-IT',{style:'currency',currency:'EUR'}).replace(/\u00a0/g,' ');
 const num=v=>v.toLocaleString('it-IT',{maximumFractionDigits:1});
 const riga=(a,b)=>a+' '+'.'.repeat(Math.max(2,W-a.length-b.length-2))+' '+b;
@@ -75,27 +87,52 @@ function durata(h){
   const m=Math.round(h*60),g=Math.floor(m/1440);
   return (g?g+'g ':'')+Math.floor(m%1440/60)+'h '+m%60+'m';
 }
+const mc=$('mc');
 let ult;
+
+function addMc(w='500',m='5',s='0',q='',u='s'){
+  const r=document.createElement('div');
+  r.className='mc';
+  r.innerHTML='<div><span></span> <input aria-label="Watt"> W / <input aria-label="Minuti a frame"> min / <input aria-label="Secondi a frame"> s <button type="button" aria-label="Rimuovi macchina">[x]</button></div><div class="q">assegna <input aria-label="Quota di animazione" placeholder="resto"> <select aria-label="Unità"><option value="s">sec</option><option value="f">frame</option></select></div>';
+  r.querySelectorAll('input,select').forEach((i,k)=>{i.value=[w,m,s,q,u][k];i.addEventListener('input',calcola)});
+  r.querySelector('button').onclick=()=>{if(mc.children.length>1){r.remove();calcola()}};
+  mc.append(r);
+}
+const leggiMc=()=>[...mc.children].map(r=>[...r.querySelectorAll('input,select')].map(i=>i.value));
 
 function calcola(){
   const frame=Math.ceil((n('min')*60+n('sec'))*n('fps')-1e-6)+Math.round(n('still'));
-  const puro=frame*(n('mpf')*60+n('spf'))/3600, conMargine=puro*(1+n('rer')/100);
+  const fFarm=Math.round(frame*Math.min(100,n('fPct'))/100), fLoc=frame-fFarm;
+  const fps=n('fps');
+  const rows=leggiMc().map(([w,m,s,q,u])=>({w:pv(w),t:pv(m)*60+pv(s),q:String(q).trim()===''?null:Math.round(pv(q)*(u==='s'?fps:1))}));
+  const assegn=rows.reduce((a,r)=>a+(r.q||0),0), resto=Math.max(0,fLoc-assegn);
+  const vel=rows.reduce((a,r)=>a+(r.q===null&&r.t?1/r.t:0),0);
+  rows.forEach(r=>{r.f=r.q!==null?r.q:(vel&&r.t?resto/r.t/vel:0)});
+  const fm=1+n('rer')/100, oreM=rows.map(r=>r.f*r.t/3600*fm);
+  const oreTot=oreM.reduce((a,b)=>a+b,0), oreMax=Math.max(0,...oreM);
+  const diff=fLoc-assegn;
+  const avviso=(rows.every(r=>r.q!==null)||diff<0)&&diff?[riga(diff>0?'Frame non assegnati':'Frame in eccesso',Math.abs(diff).toLocaleString('it-IT'))]:[];
   $('outFrame').textContent=[
     riga('Frame totali',frame.toLocaleString('it-IT')),
-    riga('Render puro',durata(puro)),
-    riga('Con margine',durata(conMargine))
+    ...(fFarm?[riga('Frame alla farm',fFarm.toLocaleString('it-IT'))]:[]),
+    ...avviso,
+    riga('Render puro',durata(oreMax/fm)),
+    riga('Con margine',durata(oreMax)),
+    ...(rows.length>1?[riga('Ore macchina',durata(oreTot))]:[])
   ].join('\n');
 
-  const ore=$('ore').value.trim()?n('ore'):conMargine;
-  const kwh=ore*n('watt')/1000, luce=kwh*n('kwh');
+  const ore=oreTot;
+  const kwh=rows.reduce((a,r,i)=>a+r.w*oreM[i],0)/1000, luce=kwh*n('kwh');
+  const farm=fFarm?fFarm*n('fCosto')*(1+n('rer')/100)+n('fExtra'):0;
   const oreLav=n('lav')*(1+n('rev')/100);
   const lavoro=$('modo').value==='giorno'?oreLav/(n('hg')||8)*n('tGiorno'):oreLav*n('tOra');
-  const netto=lavoro+luce+n('extra'), iva=netto*n('iva')/100;
-  ult={oreLav,lavoro,ore,luce,extra:n('extra'),iva,totale:netto+iva};
+  const netto=lavoro+luce+farm+n('extra'), iva=netto*n('iva')/100;
+  ult={oreLav,lavoro,ore,luce,farm,extra:n('extra'),iva,totale:netto+iva};
 
   $('outTot').textContent=[
     riga('Lavoro '+durata(oreLav),eur(lavoro)),
     riga('Render '+durata(ore)+' ('+num(kwh)+' kWh)',eur(luce)),
+    ...(farm?[riga('Render farm',eur(farm))]:[]),
     riga('Extra',eur(ult.extra)),
     riga('Imponibile',eur(netto)),
     riga('IVA',eur(iva)),
@@ -103,7 +140,7 @@ function calcola(){
     riga('TOTALE',eur(ult.totale))
   ].join('\n');
 
-  try{localStorage.setItem(KEY,JSON.stringify(Object.fromEntries(campi.map(c=>[c.id,c.value]))))}catch(e){}
+  try{localStorage.setItem(KEY,JSON.stringify({...Object.fromEntries(campi.map(c=>[c.id,c.value])),_mc:leggiMc()}))}catch(e){}
 }
 
 function riepilogo(){
@@ -113,7 +150,8 @@ function riepilogo(){
     'Data: '+new Date().toLocaleDateString('it-IT'),
     '',
     riga('Lavoro pratico '+durata(r.oreLav),eur(r.lavoro)),
-    riga('Render '+durata(r.ore),eur(r.luce)),
+    ...(r.ore?[riga('Render '+durata(r.ore),eur(r.luce))]:[]),
+    ...(r.farm?[riga('Render farm',eur(r.farm))]:[]),
     ...(r.extra?[riga('Extra',eur(r.extra))]:[]),
     ...(r.iva?[riga('IVA '+num(n('iva'))+'%',eur(r.iva))]:[]),
     '='.repeat(W),
@@ -122,19 +160,24 @@ function riepilogo(){
 }
 
 try{
-  const salvati=JSON.parse(localStorage.getItem(KEY))||{};
-  campi.forEach(c=>{if(c.id in salvati)c.value=salvati[c.id]});
+  const s=JSON.parse(localStorage.getItem(KEY))||{};
+  campi.forEach(c=>{if(c.id in s)c.value=s[c.id]});
+  if(s._mc&&s._mc.length)s._mc.forEach(m=>addMc(...m));
+  else if('mpf' in s)addMc(s.watt,s.mpf,s.spf);
 }catch(e){}
+if(!mc.children.length)addMc();
+
 campi.forEach(c=>c.addEventListener('input',calcola));
-$('reset').addEventListener('click',()=>{campi.forEach((c,i)=>c.value=iniziali[i]);calcola()});
-$('scarica').addEventListener('click',()=>{
+$('add').onclick=()=>{addMc();calcola()};
+$('reset').onclick=()=>{campi.forEach((c,i)=>c.value=iniziali[i]);mc.replaceChildren();addMc();calcola()};
+$('scarica').onclick=()=>{
   const blob=new Blob(['\ufeff'+riepilogo().replace(/\n/g,'\r\n')],{type:'text/plain;charset=utf-8'});
   const a=document.createElement('a');
   a.href=URL.createObjectURL(blob);
   a.download='preventivo-'+new Date().toISOString().slice(0,10)+'.txt';
   a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-});
+};
 calcola();
 </script>
 </body>
