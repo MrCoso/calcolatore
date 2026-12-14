@@ -60,11 +60,15 @@ pre{font:inherit;margin:8px 0;white-space:pre-wrap;color:var(--hi)}
 </div>
 <div>
 <h2>&gt; macchine</h2>
+<label><span>Prezzo render</span><select id="prMod"><option value="c">a costo</option><option value="p">a pacchetto</option></select></label>
+<label class="k"><span>€ al minuto di animazione</span><input id="pMin" value="200"></label>
+<label class="k"><span>€ a immagine fissa</span><input id="pImg" value="0"></label>
 <label><span>Elettricità (€/kWh)</span><input id="kwh" value="0,39"></label>
-<label><span>Extra PC occupato (€)</span><input id="pcExtra" value="0"></label>
+<label><span>Extra PC occupato (€/PC)</span><input id="pcExtra" value="0"></label>
 <p class="d">consumo / render a frame / animazione assegnata</p>
 <div id="mc"></div>
 <div class="bt"><button id="add" type="button">[ + macchina ]</button></div>
+<pre id="outMac"></pre>
 
 <h2>&gt; render farm</h2>
 <label><span>Frame alla farm (%)</span><input id="fPct" value="0"></label>
@@ -105,7 +109,7 @@ function addMc(w='500',m='5',s='0',q='',u='r'){
   if(String(q).trim()==='')u='r';
   const r=document.createElement('div');
   r.className='mc';
-  r.innerHTML='<div><span></span> <input aria-label="Watt"> W / <input aria-label="Minuti a frame"> min / <input aria-label="Secondi a frame"> s <button type="button" aria-label="Rimuovi macchina">[x]</button></div><div class="q">assegna <input aria-label="Quota di animazione" placeholder="n."> <select aria-label="Unità"><option value="r">resto</option><option value="s">sec</option><option value="f">frame</option></select></div>';
+  r.innerHTML='<div><span></span> <input aria-label="Watt"> W / <input aria-label="Minuti a frame"> min / <input aria-label="Secondi a frame"> s <button type="button" aria-label="Rimuovi macchina">[x]</button></div><div class="q">assegna <input aria-label="Quota di animazione" placeholder="n."> <select aria-label="Unità"><option value="r">resto</option><option value="s">sec</option><option value="f">frame</option></select></div><div class="q rs"></div>';
   const cr=[...r.querySelectorAll('input,select')];
   cr.forEach((i,k)=>{i.value=[w,m,s,q,u][k];i.addEventListener('input',calcola)});
   const sync=()=>{cr[3].hidden=cr[4].value==='r'};
@@ -117,11 +121,12 @@ function addMc(w='500',m='5',s='0',q='',u='r'){
 const leggiMc=()=>[...mc.children].map(r=>[...r.querySelectorAll('input,select')].map(i=>i.value));
 
 function calcola(){
-  const gg=$('modo').value==='giorno', rp=$('rvModo').value==='p';
+  const gg=$('modo').value==='giorno', rp=$('rvModo').value==='p', pk=$('prMod').value==='p';
   document.querySelectorAll('.o').forEach(e=>e.hidden=gg);
   document.querySelectorAll('.g').forEach(e=>e.hidden=!gg);
   document.querySelectorAll('.m').forEach(e=>e.hidden=rp);
   document.querySelectorAll('.p').forEach(e=>e.hidden=!rp);
+  document.querySelectorAll('.k').forEach(e=>e.hidden=!pk);
 
   const frame=Math.ceil((n('min')*60+n('sec'))*n('fps')-1e-6)+Math.round(n('still'));
   const fFarm=Math.round(frame*Math.min(100,n('fPct'))/100), fLoc=frame-fFarm;
@@ -144,7 +149,9 @@ function calcola(){
     ...(rows.length>1?[riga('Ore macchina',durata(ore))]:[])
   ].join('\n');
 
-  const kwh=rows.reduce((a,r,i)=>a+r.w*oreM[i],0)/1000, luce=kwh*n('kwh'), pcExtra=n('pcExtra');
+  const kwh=rows.reduce((a,r,i)=>a+r.w*oreM[i],0)/1000, luce=kwh*n('kwh'), pcE=n('pcExtra'), pcExtra=pcE*nMac;
+  [...mc.children].forEach((el,i)=>{el.querySelector('.rs').textContent='= '+Math.round(rows[i].f).toLocaleString('it-IT')+' frame, '+durata(oreM[i])});
+  $('outMac').textContent=[riga('Ore render totali',durata(ore)),riga('Consumo',num(kwh)+' kWh')].join('\n');
   const farm=fFarm?fFarm*n('fCosto')*fm+n('fExtra'):0;
   const qta=gg?n('giorni'):n('lav');
   const lavoro=qta*(gg?n('tGiorno'):n('tOra'));
@@ -152,19 +159,26 @@ function calcola(){
   const rev=rp?lavoro*n('rvP')/100:n('rvN')*n('rvE');
   const txtRev=rp?'Revisioni ('+num(n('rvP'))+'% del lavoro)':'Revisioni ('+num(n('rvN'))+' x '+eur(n('rvE'))+')';
   const extra=n('extra'), descr=$('extraD').value.trim();
-  const netto=lavoro+luce+pcExtra+farm+extra, iva=netto*n('iva')/100;
-  ult={txtLav,lavoro,rev,txtRev,ore,nMac,luce,pcExtra,farm,extra,descr,netto,iva,totale:netto+iva};
+  const costi=luce+pcExtra+farm;
+  const ts=Math.round(n('min')*60+n('sec')), stills=Math.round(n('still'));
+  const pacchetto=ts/60*n('pMin')+stills*n('pImg');
+  const durAnim=((Math.floor(ts/60)?Math.floor(ts/60)+' min':'')+(ts%60?' '+ts%60+' s':'')).trim();
+  const txtPk=[ts?durAnim+' x '+eur(n('pMin'))+'/min':'',stills?stills+' img x '+eur(n('pImg')):''].filter(Boolean).join(' + ');
+  const netto=lavoro+(pk?pacchetto:costi)+extra, iva=netto*n('iva')/100;
+  ult={txtLav,lavoro,rev,txtRev,ore,nMac,luce,pcExtra,pcE,farm,extra,descr,netto,iva,pk,pacchetto,txtPk,costi,totale:netto+iva};
 
   $('outTot').textContent=[
     riga('Lavoro '+txtLav,eur(lavoro)),
-    riga('Render '+durata(ore)+' ('+num(kwh)+' kWh)',eur(luce)),
-    ...(pcExtra?[riga('Extra PC occupato',eur(pcExtra))]:[]),
-    ...(farm?[riga('Render farm',eur(farm))]:[]),
+    ...(pk?[riga('Render a pacchetto',eur(pacchetto))]:[
+      riga('Render '+durata(ore)+' ('+num(kwh)+' kWh)',eur(luce)),
+      ...(pcExtra?[riga('Extra PC occupato ('+nMac+' x '+eur(pcE)+')',eur(pcExtra))]:[]),
+      ...(farm?[riga('Render farm',eur(farm))]:[])]),
     ...(extra?[riga('Extra'+(descr?': '+descr:''),eur(extra))]:[]),
     riga('Imponibile',eur(netto)),
     riga('IVA '+num(n('iva'))+'%',eur(iva)),
     '='.repeat(W),
     riga('TOTALE',eur(ult.totale)),
+    ...(pk?['','Interno, non nel totale',riga('Costi render',eur(costi)),riga('Margine render',eur(pacchetto-costi))]:[]),
     ...(rev?['','Opzionale, non incluso nel totale',riga(txtRev,eur(rev))]:[])
   ].join('\n');
 
@@ -179,8 +193,9 @@ function riepilogo(){
     'Data: '+new Date().toLocaleDateString('it-IT'),
     '',
     R('Lavoro pratico '+r.txtLav,eur(r.lavoro)),
-    ...(r.ore||r.pcExtra?[R('Render'+(r.ore?' '+durata(r.ore)+' ('+r.nMac+(r.nMac===1?' macchina)':' macchine)'):''),eur(r.luce+r.pcExtra))]:[]),
-    ...(r.farm?[R('Render farm',eur(r.farm))]:[]),
+    ...(r.pk?(r.pacchetto?[R('Render a pacchetto',eur(r.pacchetto)),'  '+r.txtPk+', '+r.nMac+(r.nMac===1?' macchina':' macchine')]:[]):[
+      ...(r.ore||r.pcExtra?[R('Render'+(r.ore?' '+durata(r.ore)+' ('+r.nMac+(r.nMac===1?' macchina)':' macchine)'):''),eur(r.luce+r.pcExtra))]:[]),
+      ...(r.farm?[R('Render farm',eur(r.farm))]:[])]),
     ...(r.extra?[R('Extra'+(r.descr?': '+r.descr:''),eur(r.extra))]:[]),
     ...(r.iva?[R('Imponibile',eur(r.netto)),R('IVA '+num(n('iva'))+'%',eur(r.iva))]:[]),
     '='.repeat(46),
