@@ -45,6 +45,7 @@ pre{font:inherit;margin:8px 0;white-space:pre-wrap;color:var(--hi)}
 <label><span>Frame rate (fps)</span><input id="fps" value="25"></label>
 <label><span>Immagini fisse (n.)</span><input id="still" value="0"></label>
 <label><span>Margine re-render (%)</span><input id="rer" value="15"></label>
+<label><span>Peso di un frame (MB)</span><input id="mbFrame" placeholder="stima"></label>
 <pre id="outFrame"></pre>
 
 <h2>&gt; lavoro pratico</h2>
@@ -78,6 +79,7 @@ pre{font:inherit;margin:8px 0;white-space:pre-wrap;color:var(--hi)}
 <h2>&gt; extra</h2>
 <label><span>Descrizione extra</span><input id="extraD" class="t" placeholder="es. asset, plugin"></label>
 <label><span>Importo extra (€)</span><input id="extra" value="0"></label>
+<label><span>Archiviazione (€)</span><input id="arch" value="0"></label>
 <label><span>IVA (%)</span><input id="iva" value="22"></label>
 
 <h2>&gt; preventivo</h2>
@@ -103,6 +105,7 @@ function durata(h){
   return (g?g+'g ':'')+Math.floor(m%1440/60)+'h '+m%60+'m';
 }
 const mc=$('mc');
+const peso=mb=>{const u=['MB','GB','TB'];let i=0;while(mb>=1024&&i<2){mb/=1024;i++}return mb.toLocaleString('it-IT',{maximumFractionDigits:1})+' '+u[i]};
 let ult;
 
 function addMc(w='500',m='5',s='0',q='',u='r'){
@@ -130,7 +133,7 @@ function calcola(){
 
   const frame=Math.ceil((n('min')*60+n('sec'))*n('fps')-1e-6)+Math.round(n('still'));
   const fFarm=Math.round(frame*Math.min(100,n('fPct'))/100), fLoc=frame-fFarm;
-  const fps=n('fps');
+  const fps=n('fps'), mb=n('mbFrame');
   const rows=leggiMc().map(([w,m,s,q,u])=>({w:pv(w),t:pv(m)*60+pv(s),q:(u==='r'||String(q).trim()==='')?null:Math.round(pv(q)*(u==='s'?fps:1))}));
   const assegn=rows.reduce((a,r)=>a+(r.q||0),0), resto=Math.max(0,fLoc-assegn);
   const vel=rows.reduce((a,r)=>a+(r.q===null&&r.t?1/r.t:0),0);
@@ -142,6 +145,7 @@ function calcola(){
   const avviso=(rows.every(r=>r.q!==null)||diff<0)&&diff?[riga(diff>0?'Frame non assegnati':'Frame in eccesso',Math.abs(diff).toLocaleString('it-IT'))]:[];
   $('outFrame').textContent=[
     riga('Frame totali',frame.toLocaleString('it-IT')),
+    riga('Peso totale (stima)',mb?peso(frame*mb):'n.d.'),
     ...(fFarm?[riga('Frame alla farm',fFarm.toLocaleString('it-IT'))]:[]),
     ...avviso,
     riga('Render puro',durata(oreMax/fm)),
@@ -158,14 +162,14 @@ function calcola(){
   const txtLav=gg?qta.toLocaleString('it-IT',{maximumFractionDigits:2})+(qta===1?' giorno':' giorni'):durata(qta);
   const rev=rp?lavoro*n('rvP')/100:n('rvN')*n('rvE');
   const txtRev=rp?'Revisioni ('+num(n('rvP'))+'% del lavoro)':'Revisioni ('+num(n('rvN'))+' x '+eur(n('rvE'))+')';
-  const extra=n('extra'), descr=$('extraD').value.trim();
+  const extra=n('extra'), arch=n('arch'), descr=$('extraD').value.trim();
   const costi=luce+pcExtra+farm;
   const ts=Math.round(n('min')*60+n('sec')), stills=Math.round(n('still'));
   const pacchetto=ts/60*n('pMin')+stills*n('pImg');
   const durAnim=((Math.floor(ts/60)?Math.floor(ts/60)+' min':'')+(ts%60?' '+ts%60+' s':'')).trim();
   const txtPk=[ts?durAnim+' x '+eur(n('pMin'))+'/min':'',stills?stills+' img x '+eur(n('pImg')):''].filter(Boolean).join(' + ');
-  const netto=lavoro+(pk?pacchetto:costi)+extra, iva=netto*n('iva')/100;
-  ult={txtLav,lavoro,rev,txtRev,ore,nMac,luce,pcExtra,pcE,farm,extra,descr,netto,iva,pk,pacchetto,txtPk,costi,totale:netto+iva};
+  const netto=lavoro+(pk?pacchetto:costi)+extra+arch, iva=netto*n('iva')/100;
+  ult={txtLav,lavoro,rev,txtRev,ore,nMac,luce,pcExtra,pcE,farm,extra,arch,descr,netto,iva,pk,pacchetto,txtPk,costi,totale:netto+iva};
 
   $('outTot').textContent=[
     riga('Lavoro '+txtLav,eur(lavoro)),
@@ -174,6 +178,7 @@ function calcola(){
       ...(pcExtra?[riga('Extra PC occupato ('+nMac+' x '+eur(pcE)+')',eur(pcExtra))]:[]),
       ...(farm?[riga('Render farm',eur(farm))]:[])]),
     ...(extra?[riga('Extra'+(descr?': '+descr:''),eur(extra))]:[]),
+    ...(arch?[riga('Archiviazione',eur(arch))]:[]),
     riga('Imponibile',eur(netto)),
     riga('IVA '+num(n('iva'))+'%',eur(iva)),
     '='.repeat(W),
@@ -197,6 +202,7 @@ function riepilogo(){
       ...(r.ore||r.pcExtra?[R('Render'+(r.ore?' '+durata(r.ore)+' ('+r.nMac+(r.nMac===1?' macchina)':' macchine)'):''),eur(r.luce+r.pcExtra))]:[]),
       ...(r.farm?[R('Render farm',eur(r.farm))]:[])]),
     ...(r.extra?[R('Extra'+(r.descr?': '+r.descr:''),eur(r.extra))]:[]),
+    ...(r.arch?[R('Archiviazione',eur(r.arch))]:[]),
     ...(r.iva?[R('Imponibile',eur(r.netto)),R('IVA '+num(n('iva'))+'%',eur(r.iva))]:[]),
     '='.repeat(46),
     R('TOTALE',eur(r.totale)),
